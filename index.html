@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Word Builder English</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="description" content="A picture-and-letters spelling game for young children.">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Word Builder English">
+<meta name="application-name" content="Word Builder English">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="format-detection" content="telephone=no">
+<meta name="theme-color" content="#ffe9a8">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="manifest" href="manifest.json">
+<link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="home-exit/home-exit.css">
+</head>
+<body>
+
+  <!-- ===== Main menu ===== -->
+  <section id="menu" class="screen">
+    <button id="starCount" class="star-count" type="button" aria-label="My stars">
+      <span aria-hidden="true">⭐</span><span id="totalStars">0</span>
+    </button>
+
+    <div class="menu-body">
+      <button id="title" class="title" type="button" aria-label="Word Builder English">
+        <span class="title-pic" aria-hidden="true">🔤</span>
+        <span id="titleText" class="title-text"></span>
+      </button>
+
+      <button id="play" class="play" type="button" aria-label="Play">
+        <span class="play-icon" aria-hidden="true">▶️</span><span>Play</span>
+      </button>
+
+      <div id="levels" class="levels" role="group" aria-label="Levels"></div>
+    </div>
+  </section>
+
+  <!-- ===== Game ===== -->
+  <section id="game" class="screen" hidden>
+    <div class="game-top">
+      <div id="levelBadge" class="level-badge" aria-label="Level">⭐ 1</div>
+      <div id="progress" class="progress" aria-label="Words done"></div>
+    </div>
+
+    <div class="stage">
+      <div class="picture-row">
+        <button id="picture" class="picture" type="button" aria-label="Hear the word"></button>
+        <button id="hear" class="hear" type="button" aria-label="Hear the word again">🔊</button>
+      </div>
+      <div id="slots" class="slots"></div>
+      <div id="tray" class="tray"></div>
+    </div>
+  </section>
+
+  <!-- ===== Reward ===== -->
+  <section id="reward" class="screen" hidden>
+    <div class="reward-body">
+      <div class="trophy" aria-hidden="true">🏆</div>
+      <div id="rewardStars" class="reward-stars"></div>
+      <div id="unlocked" class="unlocked" hidden></div>
+      <div class="reward-buttons">
+        <button id="again" class="big-btn green" type="button"><span class="bi" aria-hidden="true">🔁</span><span>Play again</span></button>
+        <button id="next" class="big-btn purple" type="button" hidden><span class="bi" aria-hidden="true">⏭️</span><span id="nextLabel">Next</span></button>
+        <button id="rewardHome" class="big-btn blue" type="button"><span class="bi" aria-hidden="true">🏠</span><span>Home</span></button>
+      </div>
+    </div>
+  </section>
+
+  <div id="fx" class="fx" aria-hidden="true"></div>
+
+  <script src="js/words.js"></script>
+  <script src="audio/clips.js"></script>
+  <script src="js/sound.js"></script>
+  <script src="home-exit/home-exit.js"></script>
+  <script src="js/game.js"></script>
+</body>
+</html>

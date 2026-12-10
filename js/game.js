@@ -1,0 +1,460 @@
+/* game.js — Word Builder English game logic. Words live in js/words.js. */
+(() => {
+  "use strict";
+
+  const $ = id => document.getElementById(id);
+  const LEVELS = window.LEVELS;
+  const PER_ROUND = window.WORDS_PER_ROUND || 5;
+  const STORE_KEY = "wordBuilderEnglish.progress";
+  const TILE_COLORS = ["#ef4444", "#f97316", "#eab308", "#22c55e", "#06b6d4", "#3b82f6", "#8b5cf6", "#ec4899"];
+  const TITLE_COLORS = ["#ef4444", "#f97316", "#eab308", "#22c55e", "#06b6d4", "#3b82f6", "#8b5cf6", "#ec4899"];
+  const PRAISE = ["Great job!", "You did it!", "Super!", "Awesome!", "Well done!", "Yay!"];
+  const EXTRA_LETTERS = "abcdefghjklmnoprstuvwz";
+
+  // ---------- Saved progress ----------
+  function loadProgress() {
+    try {
+      const p = JSON.parse(localStorage.getItem(STORE_KEY)) || {};
+      return {
+        unlocked: Math.min(Math.max(p.unlocked | 0, 1), LEVELS.length),
+        stars: Math.max(p.stars | 0, 0),
+      };
+    } catch (_) { return { unlocked: 1, stars: 0 }; }
+  }
+  let progress = loadProgress();
+  function saveProgress() {
+    try { localStorage.setItem(STORE_KEY, JSON.stringify(progress)); } catch (_) {}
+  }
+
+  // ---------- Helpers ----------
+  const shuffle = arr => {
+    const a = arr.slice();
+    for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+    return a;
+  };
+  const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
+
+  // Every timer and spoken sequence belongs to the current "run". Leaving a
+  // screen bumps runId, which quietly cancels everything that was pending.
+  let runId = 0;
+  const timers = new Set();
+  function later(ms) {
+    const my = runId;
+    return new Promise(res => {
+      const id = setTimeout(() => { timers.delete(id); res(my === runId); }, ms);
+      timers.add(id);
+    });
+  }
+  // Wait, and also hold while the "Go home?" question is open.
+  async function pause(ms) {
+    if (!(await later(ms))) return false;
+    while (window.HomeExit && HomeExit.isOpen()) { if (!(await later(200))) return false; }
+    return true;
+  }
+  function stopEverything() {
+    runId++;
+    timers.forEach(clearTimeout); timers.clear();
+    cancelDrag();
+    Sound.stopAll();
+    $("fx").innerHTML = "";
+  }
+
+  // ---------- Screens ----------
+  let screen = "menu";
+  function show(name) {
+    screen = name;
+    ["menu", "game", "reward"].forEach(s => { $(s).hidden = s !== name; });
+    HomeExit.show({ home: name !== "menu", exit: true });
+  }
+
+  function goMenu() {
+    stopEverything();
+    renderMenu();
+    show("menu");
+  }
+
+  HomeExit.init({
+    onHome: goMenu,
+    onPlayAgain: goMenu,
+    onStop: stopEverything,
+    speak: text => Sound.say(text, { clip: text === "Go home?" ? "go-home" : text.indexOf("Bye") === 0 ? "bye" : undefined }),
+  });
+
+  // ---------- Main menu ----------
+  const TITLE = "Word Builder English";
+  $("titleText").innerHTML = TITLE.split(" ").map(w =>
+    "<span>" + w.split("").map((ch, i) => `<span style="color:${TITLE_COLORS[(i + w.length) % TITLE_COLORS.length]}">${ch}</span>`).join("") + "</span>"
+  ).join(" ");
+
+  function renderMenu() {
+    $("totalStars").textContent = progress.stars;
+    const box = $("levels");
+    box.innerHTML = "";
+    LEVELS.forEach((_, i) => {
+      const n = i + 1, open = n <= progress.unlocked;
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "level " + (open ? "open" : "locked") + (open && n === progress.unlocked ? " newest" : "");
+      b.dataset.level = n;
+      b.setAttribute("aria-label", "Level " + n + (open ? "" : ", locked"));
+      b.innerHTML = `<span class="num">${n}</span><span class="icon">${open ? "⭐" : "🔒"}</span>`;
+      box.appendChild(b);
+    });
+  }
+
+  let greeted = false;
+  // iOS only allows sound after a tap; the first tap anywhere turns it on.
+  document.addEventListener("pointerdown", () => Sound.unlock(), true);
+  document.addEventListener("touchend", () => Sound.unlock(), true);
+  document.addEventListener("click", e => {
+    Sound.unlock();
+    if (!greeted && screen === "menu" && !e.target.closest(".hx-bar, .hx-overlay")) {
+      greeted = true;
+      Sound.say(TITLE + "!", { clip: "title" });
+    }
+  }, true);
+
+  $("title").addEventListener("click", () => { if (greeted) Sound.say(TITLE + "!", { clip: "title" }); });
+  $("starCount").addEventListener("click", () => {
+    Sound.say(progress.stars === 1 ? "You have one star!" : `You have ${progress.stars} stars!`, { queue: true });
+  });
+  $("play").addEventListener("click", () => startRound(progress.unlocked - 1));
+  $("levels").addEventListener("click", e => {
+    const b = e.target.closest(".level");
+    if (!b) return;
+    const n = +b.dataset.level;
+    if (n <= progress.unlocked) { startRound(n - 1); return; }
+    b.classList.remove("nope"); void b.offsetWidth; b.classList.add("nope");
+    Sound.say(`Level ${n} is locked. Finish level ${n - 1} to open it!`, { queue: true });
+  });
+
+  // ---------- A round of 5 words ----------
+  let round = null;   // { level, cfg, words, idx, stars }
+  let word = null;    // { entry, letters, filled, wrong, busy }
+  let lastWords = [];
+
+  function pickWords(pool, count) {
+    const fresh = shuffle(pool.filter(w => lastWords.indexOf(w.word) < 0));
+    const rest = shuffle(pool.filter(w => lastWords.indexOf(w.word) >= 0));
+    let list = fresh.concat(rest);
+    while (list.length < count) list = list.concat(shuffle(pool));
+    return list.slice(0, count);
+  }
+
+  function startRound(levelIndex) {
+    stopEverything();
+    Sound.unlock();
+    const cfg = LEVELS[levelIndex];
+    round = { level: levelIndex, cfg, words: pickWords(cfg.words, PER_ROUND), idx: 0, stars: 0 };
+    lastWords = round.words.map(w => w.word);
+    $("levelBadge").textContent = "⭐ " + (levelIndex + 1);
+    renderProgress();
+    show("game");
+    loadWord(true);
+  }
+
+  function renderProgress(justGot) {
+    const p = $("progress");
+    p.innerHTML = "";
+    for (let i = 0; i < round.words.length; i++) {
+      const s = document.createElement("span");
+      if (i < round.stars) { s.className = "got"; s.textContent = "⭐"; if (i !== justGot) s.style.animation = "none"; }
+      p.appendChild(s);
+    }
+  }
+
+  function trayLetters(entry, cfg) {
+    const letters = entry.word.split("");
+    const extras = [];
+    const pool = shuffle(EXTRA_LETTERS.split("").filter(l => letters.indexOf(l) < 0));
+    for (let i = 0; i < (cfg.extras || 0) && i < pool.length; i++) extras.push(pool[i]);
+    const all = letters.concat(extras);
+    let mixed = shuffle(all);
+    for (let tries = 0; tries < 10 && mixed.join("") === all.join(""); tries++) mixed = shuffle(all);
+    return mixed;
+  }
+
+  function loadWord(first) {
+    const entry = round.words[round.idx];
+    const letters = entry.word.split("");
+    word = { entry, letters, filled: letters.map(() => false), wrong: letters.map(() => 0), busy: false };
+
+    const pic = $("picture");
+    pic.textContent = entry.picture;
+    pic.classList.remove("enter", "jump"); void pic.offsetWidth; pic.classList.add("enter");
+
+    const slots = $("slots");
+    slots.innerHTML = "";
+    letters.forEach((l, i) => {
+      const s = document.createElement("div");
+      s.className = "slot";
+      s.dataset.i = i;
+      s.innerHTML = `<span class="guide">${round.cfg.guide ? l : ""}</span>`;
+      slots.appendChild(s);
+    });
+
+    const tray = $("tray");
+    tray.innerHTML = "";
+    trayLetters(entry, round.cfg).forEach((l, i) => {
+      const t = document.createElement("div");
+      t.className = "tile";
+      t.dataset.letter = l;
+      t.textContent = l;
+      t.style.background = TILE_COLORS[i % TILE_COLORS.length];
+      tray.appendChild(t);
+    });
+
+    if (first) Sound.say("Let's spell!", { queue: true, clip: "lets-spell" });
+    Sound.sayWord(entry, { queue: true });
+  }
+
+  const sayCurrentWord = () => { if (word) Sound.sayWord(word.entry); };
+  $("picture").addEventListener("click", sayCurrentWord);
+  $("hear").addEventListener("click", sayCurrentWord);
+
+  // ---------- Drag and tap (Pointer Events: finger, Pencil or mouse) ----------
+  let drag = null;
+  const slotEls = () => Array.from($("slots").children);
+
+  function slotAt(x, y) {
+    let best = -1, bestDist = Infinity;
+    slotEls().forEach((s, i) => {
+      const r = s.getBoundingClientRect(), pad = 30;
+      if (x < r.left - pad || x > r.right + pad || y < r.top - pad || y > r.bottom + pad) return;
+      const d = Math.hypot(x - (r.left + r.width / 2), y - (r.top + r.height / 2));
+      if (d < bestDist) { bestDist = d; best = i; }
+    });
+    return best;
+  }
+
+  function moveGhost(g, x, y, w, h, scale) {
+    g.style.transform = `translate(${x - w / 2}px, ${y - h / 2}px) scale(${scale})`;
+  }
+
+  $("tray").addEventListener("pointerdown", e => {
+    const tile = e.target.closest(".tile");
+    if (!tile || tile.classList.contains("used") || drag || !word || word.busy) return;
+    e.preventDefault();
+    const r = tile.getBoundingClientRect();
+    const ghost = tile.cloneNode(true);
+    ghost.classList.add("ghost");
+    ghost.style.width = r.width + "px";
+    ghost.style.height = r.height + "px";
+    document.body.appendChild(ghost);
+    tile.classList.add("lifted");
+    tile.classList.remove("bounce");
+    drag = { tile, ghost, id: e.pointerId, sx: e.clientX, sy: e.clientY, w: r.width, h: r.height, moved: false, hover: -1 };
+    moveGhost(ghost, e.clientX, e.clientY, r.width, r.height, 1.12);
+  });
+
+  window.addEventListener("pointermove", e => {
+    if (!drag || e.pointerId !== drag.id) return;
+    if (!drag.moved && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) > 12) drag.moved = true;
+    moveGhost(drag.ghost, e.clientX, e.clientY, drag.w, drag.h, 1.12);
+    const over = drag.moved ? slotAt(e.clientX, e.clientY) : -1;
+    if (over !== drag.hover) {
+      slotEls().forEach((s, i) => s.classList.toggle("hover", i === over && !word.filled[i]));
+      drag.hover = over;
+    }
+  });
+
+  window.addEventListener("pointerup", e => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const d = drag;
+    drag = null;
+    slotEls().forEach(s => s.classList.remove("hover"));
+    // A tap fills the next empty box; a drag goes where it was dropped.
+    const target = d.moved ? slotAt(e.clientX, e.clientY) : word.filled.indexOf(false);
+    if (target < 0 || word.filled[target]) { flyBack(d, false); return; }
+    tryPlace(d, target);
+  });
+  window.addEventListener("pointercancel", e => {
+    if (drag && e.pointerId === drag.id) { const d = drag; drag = null; slotEls().forEach(s => s.classList.remove("hover")); flyBack(d, false); }
+  });
+
+  function cancelDrag() {
+    if (!drag) return;
+    drag.ghost.remove();
+    drag.tile.classList.remove("lifted");
+    drag = null;
+  }
+
+  function flyTo(d, el) {
+    const r = el.getBoundingClientRect();
+    const g = d.ghost;
+    g.classList.add("flying");
+    moveGhost(g, r.left + r.width / 2, r.top + r.height / 2, d.w, d.h, r.width / d.w);
+    return new Promise(res => setTimeout(() => { g.remove(); res(); }, 290));
+  }
+
+  function flyBack(d, bounce) {
+    flyTo(d, d.tile).then(() => {
+      d.tile.classList.remove("lifted");
+      if (bounce) { d.tile.classList.remove("bounce"); void d.tile.offsetWidth; d.tile.classList.add("bounce"); }
+    });
+  }
+
+  function hintFor(i) {
+    const w = word.entry.word, L = Sound.letterText(word.letters[i]);
+    if (i === 0) return `Try again! ${cap(w)} starts with ${L}.`;
+    if (i === word.letters.length - 1) return `Try again! ${cap(w)} ends with ${L}.`;
+    return `Try again! In ${w}, this letter is ${L}.`;
+  }
+
+  function tryPlace(d, i) {
+    const got = d.tile.dataset.letter;
+    const slot = slotEls()[i];
+
+    if (got === word.letters[i]) {
+      word.filled[i] = true;
+      d.tile.classList.add("used");
+      d.tile.classList.remove("lifted", "help");
+      Sound.chime("pop");
+      const spoken = Sound.sayLetter(got);
+      flyTo(d, slot).then(() => {
+        slot.classList.add("filled");
+        slot.classList.remove("help");
+        slot.textContent = got;
+      });
+      if (word.filled.every(Boolean)) wordDone(spoken);
+      return;
+    }
+
+    // Wrong box: gently float back, say the letter and a friendly hint.
+    word.wrong[i]++;
+    Sound.chime("boing");
+    flyBack(d, true);
+    Sound.sayLetter(got);
+    Sound.say(hintFor(i), { queue: true });
+    if (word.wrong[i] >= 2) showHelp(i);
+  }
+
+  // After two misses on a box, show its letter faintly and wiggle the right tile.
+  function showHelp(i) {
+    const slot = slotEls()[i];
+    slot.classList.add("help");
+    slot.querySelector(".guide").textContent = word.letters[i];
+    const tile = Array.from($("tray").children).find(t => !t.classList.contains("used") && t.dataset.letter === word.letters[i]);
+    if (tile) tile.classList.add("help");
+  }
+
+  async function wordDone(lastLetterSpoken) {
+    word.busy = true;
+    const my = runId;
+    await lastLetterSpoken;
+    if (my !== runId || !(await pause(350))) return;
+
+    // "c... a... t... cat!"
+    const slots = slotEls();
+    for (let i = 0; i < word.letters.length; i++) {
+      slots[i].classList.add("say");
+      await Sound.sayLetter(word.letters[i]);
+      slots[i].classList.remove("say");
+      if (my !== runId || !(await pause(180))) return;
+    }
+    slots.forEach(s => s.classList.add("done"));
+    const pic = $("picture");
+    pic.classList.remove("enter", "jump"); void pic.offsetWidth; pic.classList.add("jump");
+    Sound.chime("happy");
+    confetti();
+    round.stars++;
+    progress.stars++;
+    saveProgress();
+    renderProgress(round.stars - 1);
+    await Sound.sayWord(word.entry);
+    if (my !== runId) return;
+    await Sound.say(PRAISE[Math.floor(Math.random() * PRAISE.length)]);
+    if (my !== runId || !(await pause(700))) return;
+
+    round.idx++;
+    if (round.idx < round.words.length) loadWord(false);
+    else finishRound();
+  }
+
+  // ---------- Reward screen ----------
+  async function finishRound() {
+    const lvl = round.level;
+    let opened = 0;
+    if (lvl + 2 <= LEVELS.length && progress.unlocked < lvl + 2) {
+      progress.unlocked = lvl + 2;
+      opened = lvl + 2;
+    }
+    saveProgress();
+
+    show("reward");
+    const starsBox = $("rewardStars");
+    starsBox.innerHTML = "";
+    $("unlocked").hidden = !opened;
+    $("unlocked").textContent = opened ? `🔓 ⭐ ${opened}` : "";
+    const hasNext = lvl + 1 < LEVELS.length && lvl + 2 <= progress.unlocked;
+    $("next").hidden = !hasNext;
+    $("nextLabel").textContent = "⭐ " + (lvl + 2);
+
+    const my = runId;
+    confetti();
+    Sound.chime("happy");
+    const speech = Sound.say(`Hooray! You got ${round.stars} stars!`, { clip: "hooray" });
+    for (let i = 0; i < round.stars; i++) {
+      if (!(await later(350))) return;
+      const s = document.createElement("span");
+      s.textContent = "⭐";
+      starsBox.appendChild(s);
+      Sound.chime("star");
+    }
+    await speech;
+    if (my !== runId) return;
+    if (opened) Sound.say(`You opened level ${opened}!`, { queue: true });
+  }
+
+  $("again").addEventListener("click", () => startRound(round.level));
+  $("next").addEventListener("click", () => startRound(round.level + 1));
+  $("rewardHome").addEventListener("click", goMenu);
+
+  // ---------- Confetti ----------
+  function confetti() {
+    const fx = $("fx");
+    const bits = ["⭐", "🌟", "✨", "🎉"];
+    for (let i = 0; i < 46; i++) {
+      const b = document.createElement("div");
+      if (i % 3 === 0) {
+        b.className = "bit";
+        b.textContent = bits[i % bits.length];
+        b.style.fontSize = (28 + Math.random() * 26) + "px";
+      } else {
+        b.className = "bit paper";
+        b.style.background = TILE_COLORS[i % TILE_COLORS.length];
+      }
+      b.style.left = (Math.random() * 100) + "vw";
+      b.style.animationDuration = (1.6 + Math.random() * 1.4) + "s";
+      b.style.animationDelay = (Math.random() * 0.4) + "s";
+      b.style.setProperty("--spin", (Math.random() * 720 - 360) + "deg");
+      fx.appendChild(b);
+      setTimeout(() => b.remove(), 3600);
+    }
+  }
+
+  // ---------- iPad: no zooming, scrolling or long-press menus ----------
+  ["gesturestart", "gesturechange", "gestureend", "dblclick", "contextmenu", "selectstart", "dragstart"]
+    .forEach(ev => document.addEventListener(ev, e => e.preventDefault(), { passive: false }));
+  document.addEventListener("touchmove", e => e.preventDefault(), { passive: false });
+  let lastTouchEnd = 0;
+  document.addEventListener("touchend", e => {
+    const now = Date.now();
+    if (now - lastTouchEnd < 350 && !e.target.closest("button, .tile")) e.preventDefault(); // no double-tap zoom
+    lastTouchEnd = now;
+  }, { passive: false });
+
+  // Going to another app: stop talking.
+  document.addEventListener("visibilitychange", () => { if (document.hidden) Sound.stopAll(); });
+
+  // ---------- Start ----------
+  renderMenu();
+  show("menu");
+
+  if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
+    navigator.serviceWorker.register("sw.js").catch(() => {});
+  }
+
+  // Small hook for automated checks.
+  window.__wordBuilder = { get progress() { return progress; }, get word() { return word; }, get round() { return round; }, get screen() { return screen; } };
+})();
