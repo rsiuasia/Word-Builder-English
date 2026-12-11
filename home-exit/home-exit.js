@@ -40,9 +40,14 @@
     if (opts.speak) { try { opts.speak(text); } catch (_) {} return; }
     try {
       const s = global.speechSynthesis;
-      const u = new SpeechSynthesisUtterance(text);
-      u.lang = "en-US"; u.rate = 0.85; u.pitch = 1.15;
-      s.cancel(); s.speak(u);
+      // iPad Safari drops speech that starts right after cancel(), so wait a moment.
+      let delay = 0;
+      if (s.speaking || s.pending) { s.cancel(); delay = 150; }
+      setTimeout(() => {
+        const u = new SpeechSynthesisUtterance(text);
+        u.lang = "en-US"; u.rate = 0.85; u.pitch = 1.15;
+        s.speak(u);
+      }, delay);
     } catch (_) {}
   }
 
@@ -125,7 +130,6 @@
   }
 
   function askHome() {
-    try { global.speechSynthesis && global.speechSynthesis.cancel(); } catch (_) {}
     ask.hidden = false;
     speak(opts.askText);
   }

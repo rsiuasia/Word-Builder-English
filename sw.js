@@ -1,6 +1,6 @@
 // Lets Word Builder English work with no internet.
 // Network first (so updates show up right away), falling back to the saved copy when offline.
-const CACHE = "word-builder-english-v2";
+const CACHE = "word-builder-english-v3";
 const FILES = [
   "./", "index.html", "manifest.json",
   "css/style.css", "js/words.js", "js/sound.js", "js/game.js", "audio/clips.js",

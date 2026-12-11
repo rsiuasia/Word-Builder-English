@@ -144,6 +144,8 @@ button:active { transform: scale(.95); }
 }
 .hint:active { transform: translateY(4px); box-shadow: 0 2px 0 #0284c7; }
 .hint.nudge { animation: wiggle-soft 1.2s ease-in-out 3; }
+.hear.tapped, .hint.tapped, .picture.tapped { animation: tap-bounce .35s ease; }
+@keyframes tap-bounce { 0% { transform: scale(1) } 40% { transform: scale(.85) } 100% { transform: scale(1) } }
 
 .slots { display: flex; gap: clamp(10px, 2vmin, 18px); }
 .slot {

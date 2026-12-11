@@ -212,6 +212,10 @@
     Sound.sayWord(entry, { queue: true });
   }
 
+  // Bounce a button so he can see his tap worked, even before the voice starts.
+  function boing(el) { el.classList.remove("tapped"); void el.offsetWidth; el.classList.add("tapped"); }
+  ["picture", "hear", "hint"].forEach(id => $(id).addEventListener("pointerdown", e => boing(e.currentTarget)));
+
   const sayCurrentWord = () => { if (word) Sound.sayWord(word.entry); };
   $("picture").addEventListener("click", sayCurrentWord);
   $("hear").addEventListener("click", sayCurrentWord);

@@ -36,6 +36,7 @@
   let gen = 0;               // bumps on every interrupt; stale queued speech is skipped
   let tail = Promise.resolve();
   let currentAudio = null;
+  let cancelledAt = 0;       // when we last stopped the voice (see speakNow)
   const keepAlive = [];      // iOS can garbage-collect utterances mid-speech
   let ctx = null;
 
@@ -76,15 +77,22 @@
       let done = false;
       const finish = () => { if (!done) { done = true; clearTimeout(t); resolve(); } };
       // Safety net: some browsers never fire "end". Estimate the length.
-      const t = setTimeout(finish, 900 + text.length * 110 / RATE);
-      try {
-        const u = new SpeechSynthesisUtterance(text);
-        u.lang = LANG; u.rate = RATE; u.pitch = PITCH;
-        if (voice) u.voice = voice;
-        u.onend = finish; u.onerror = finish;
-        keepAlive.push(u); if (keepAlive.length > 20) keepAlive.shift();
-        synth.speak(u);
-      } catch (_) { finish(); }
+      let t = null;
+      const start = () => {
+        t = setTimeout(finish, 900 + text.length * 110 / RATE);
+        try {
+          const u = new SpeechSynthesisUtterance(text);
+          u.lang = LANG; u.rate = RATE; u.pitch = PITCH;
+          if (voice) u.voice = voice;
+          u.onend = finish; u.onerror = finish;
+          keepAlive.push(u); if (keepAlive.length > 20) keepAlive.shift();
+          if (synth.paused) synth.resume();   // iOS can leave the voice paused after switching apps
+          synth.speak(u);
+        } catch (_) { finish(); }
+      };
+      // iPad Safari drops speech that starts right after cancel(), so give it a moment.
+      const sinceCancel = Date.now() - cancelledAt;
+      if (sinceCancel < 150) setTimeout(start, 150 - sinceCancel); else start();
     });
   }
 
@@ -105,7 +113,12 @@
   }
 
   function cancelSpeech() {
-    if (synth) { try { synth.cancel(); } catch (_) {} }
+    // Only cancel when something is actually being said (cancelling an idle
+    // voice can make iPad Safari ignore the next thing we say).
+    if (synth && (synth.speaking || synth.pending)) {
+      try { synth.cancel(); } catch (_) {}
+      cancelledAt = Date.now();
+    }
     if (currentAudio) { try { currentAudio.pause(); } catch (_) {} currentAudio = null; }
   }
 
