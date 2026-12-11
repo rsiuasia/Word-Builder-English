@@ -5,6 +5,11 @@
   const $ = id => document.getElementById(id);
   const LEVELS = window.LEVELS;
   const PER_ROUND = window.WORDS_PER_ROUND || 5;
+  const START_UNLOCKED = Math.min(window.START_UNLOCKED || 1, LEVELS.length);
+  const RANDOM_PLAY = window.RANDOM_PLAY || { len: [3, 4, 5], extras: 1 };
+  // Only well-formed words (lowercase a–z with a picture) make it into the game.
+  const WORDS = (window.WORDS || []).filter(w => w && /^[a-z]{2,8}$/.test(w.word) && w.picture);
+  const RECENT_MAX = 25;      // remember this many recent words, to avoid repeats
   const STORE_KEY = "wordBuilderEnglish.progress";
   const TILE_COLORS = ["#ef4444", "#f97316", "#eab308", "#22c55e", "#06b6d4", "#3b82f6", "#8b5cf6", "#ec4899"];
   const TITLE_COLORS = ["#ef4444", "#f97316", "#eab308", "#22c55e", "#06b6d4", "#3b82f6", "#8b5cf6", "#ec4899"];
@@ -14,16 +19,25 @@
   // Said when he taps 💡. {pos} = first / middle / last…, {L} = the letter.
   const HINTS = ["Hmm… maybe the {pos} letter is {L}?", "Could the {pos} letter be {L}?", "I think the {pos} letter might be {L}!"];
   const EXTRA_LETTERS = "abcdefghjklmnoprstuvwz";
+  // Letters that look or sound like each other, for "tricky" levels.
+  const LOOKALIKE = {
+    a: "eo", b: "dpq", c: "eko", d: "bpq", e: "ac", f: "tv", g: "jqy", h: "nk", i: "jl", j: "gi",
+    k: "hx", l: "it", m: "nw", n: "mhu", o: "ac", p: "bdq", q: "pg", r: "nw", s: "zc", t: "fl",
+    u: "nv", v: "uwy", w: "mv", x: "kz", y: "gv", z: "sx",
+  };
 
   // ---------- Saved progress ----------
   function loadProgress() {
     try {
       const p = JSON.parse(localStorage.getItem(STORE_KEY)) || {};
+      const unlocked = Math.min(Math.max(p.unlocked | 0, START_UNLOCKED, 1), LEVELS.length);
       return {
-        unlocked: Math.min(Math.max(p.unlocked | 0, 1), LEVELS.length),
+        unlocked,                                                    // highest open level
+        best: Math.min(Math.max(p.best | 0, 0), LEVELS.length),      // highest level won
         stars: Math.max(p.stars | 0, 0),
+        recent: Array.isArray(p.recent) ? p.recent.slice(-RECENT_MAX) : [],
       };
-    } catch (_) { return { unlocked: 1, stars: 0 }; }
+    } catch (_) { return { unlocked: START_UNLOCKED, best: 0, stars: 0, recent: [] }; }
   }
   let progress = loadProgress();
   function saveProgress() {
@@ -94,11 +108,13 @@
     $("totalStars").textContent = progress.stars;
     const box = $("levels");
     box.innerHTML = "";
+    const next = playLevel();
     LEVELS.forEach((_, i) => {
       const n = i + 1, open = n <= progress.unlocked;
       const b = document.createElement("button");
       b.type = "button";
-      b.className = "level " + (open ? "open" : "locked") + (open && n === progress.unlocked ? " newest" : "");
+      b.className = "level " + (open ? "open" : "locked") + (n <= progress.best ? " won" : "") + (n === next ? " newest" : "");
+      b.style.setProperty("--hue", Math.round(n * 360 / LEVELS.length));
       b.dataset.level = n;
       b.setAttribute("aria-label", "Level " + n + (open ? "" : ", locked"));
       b.innerHTML = `<span class="num">${n}</span><span class="icon">${open ? "⭐" : "🔒"}</span>`;
@@ -122,40 +138,54 @@
   $("starCount").addEventListener("click", () => {
     Sound.say(progress.stars === 1 ? "You have one star!" : `You have ${progress.stars} stars!`, { queue: true });
   });
-  $("play").addEventListener("click", () => startRound(progress.unlocked - 1));
+  // ▶️ Play goes to the first level he hasn't won yet.
+  function playLevel() { return Math.min(progress.best + 1, progress.unlocked, LEVELS.length); }
+  $("play").addEventListener("click", () => startRound(playLevel() - 1));
+  $("random").addEventListener("click", startRandom);
   $("levels").addEventListener("click", e => {
     const b = e.target.closest(".level");
     if (!b) return;
     const n = +b.dataset.level;
     if (n <= progress.unlocked) { startRound(n - 1); return; }
     b.classList.remove("nope"); void b.offsetWidth; b.classList.add("nope");
-    Sound.say(`Level ${n} is locked. Finish level ${n - 1} to open it!`, { queue: true });
+    const u = progress.unlocked;
+    Sound.say(n === u + 1 ? `Level ${n} is locked. Finish level ${u} to open it!`
+                          : `Level ${n} is locked. Finish level ${u} to open the next one!`, { queue: true });
   });
 
   // ---------- A round of 5 words ----------
-  let round = null;   // { level, cfg, words, idx, stars }
+  let round = null;   // { level (-1 = random play), cfg, words, idx, stars }
   let word = null;    // { entry, letters, filled, wrong, hints, busy }
-  let lastWords = [];
 
-  function pickWords(pool, count) {
-    const fresh = shuffle(pool.filter(w => lastWords.indexOf(w.word) < 0));
-    const rest = shuffle(pool.filter(w => lastWords.indexOf(w.word) >= 0));
-    let list = fresh.concat(rest);
+  // Words for one round, picked at random. Words seen recently (also on
+  // earlier visits) are used only when there aren't enough fresh ones.
+  function pickWords(cfg, count) {
+    let pool = WORDS.filter(w => (cfg.len || [3]).indexOf(w.word.length) >= 0);
+    if (!pool.length) pool = WORDS;
+    const recent = progress.recent;
+    const fresh = shuffle(pool.filter(w => recent.indexOf(w.word) < 0));
+    const seen = pool.filter(w => recent.indexOf(w.word) >= 0)
+      .sort((a, b) => recent.indexOf(a.word) - recent.indexOf(b.word));   // oldest first
+    let list = fresh.concat(seen);
     while (list.length < count) list = list.concat(shuffle(pool));
-    return list.slice(0, count);
+    const chosen = shuffle(list.slice(0, count));
+    progress.recent = recent.filter(w => !chosen.some(c => c.word === w))
+      .concat(chosen.map(c => c.word)).slice(-RECENT_MAX);
+    saveProgress();
+    return chosen;
   }
 
-  function startRound(levelIndex) {
+  function beginRound(level, cfg, badge) {
     stopEverything();
     Sound.unlock();
-    const cfg = LEVELS[levelIndex];
-    round = { level: levelIndex, cfg, words: pickWords(cfg.words, PER_ROUND), idx: 0, stars: 0 };
-    lastWords = round.words.map(w => w.word);
-    $("levelBadge").textContent = "⭐ " + (levelIndex + 1);
+    round = { level, cfg, words: pickWords(cfg, PER_ROUND), idx: 0, stars: 0 };
+    $("levelBadge").textContent = badge;
     renderProgress();
     show("game");
     loadWord(true);
   }
+  function startRound(levelIndex) { beginRound(levelIndex, LEVELS[levelIndex], "⭐ " + (levelIndex + 1)); }
+  function startRandom() { beginRound(-1, RANDOM_PLAY, "🎲"); }
 
   function renderProgress(justGot) {
     const p = $("progress");
@@ -169,9 +199,14 @@
 
   function trayLetters(entry, cfg) {
     const letters = entry.word.split("");
-    const extras = [];
-    const pool = shuffle(EXTRA_LETTERS.split("").filter(l => letters.indexOf(l) < 0));
-    for (let i = 0; i < (cfg.extras || 0) && i < pool.length; i++) extras.push(pool[i]);
+    const notInWord = l => letters.indexOf(l) < 0;
+    let pool = [];
+    if (cfg.tricky) {   // look-alikes of the word's own letters first
+      letters.forEach(l => (LOOKALIKE[l] || "").split("").forEach(x => { if (notInWord(x) && pool.indexOf(x) < 0) pool.push(x); }));
+      pool = shuffle(pool);
+    }
+    shuffle(EXTRA_LETTERS.split("")).forEach(x => { if (notInWord(x) && pool.indexOf(x) < 0) pool.push(x); });
+    const extras = pool.slice(0, cfg.extras || 0);
     const all = letters.concat(extras);
     let mixed = shuffle(all);
     for (let tries = 0; tries < 10 && mixed.join("") === all.join(""); tries++) mixed = shuffle(all);
@@ -185,7 +220,8 @@
     $("hint").classList.remove("nudge");
 
     const pic = $("picture");
-    pic.textContent = entry.picture;
+    pic.textContent = round.cfg.listen ? "❓" : entry.picture;   // listen-only: picture shows when spelled
+    pic.classList.toggle("mystery", !!round.cfg.listen);
     pic.classList.remove("enter", "jump"); void pic.offsetWidth; pic.classList.add("enter");
 
     const slots = $("slots");
@@ -375,6 +411,8 @@
     }
     slots.forEach(s => s.classList.add("done"));
     const pic = $("picture");
+    pic.textContent = word.entry.picture;   // reveal it on listen-only levels
+    pic.classList.remove("mystery");
     pic.classList.remove("enter", "jump"); void pic.offsetWidth; pic.classList.add("jump");
     Sound.chime("happy");
     confetti();
@@ -394,11 +432,13 @@
 
   // ---------- Reward screen ----------
   async function finishRound() {
-    const lvl = round.level;
+    const lvl = round.level;          // -1 = 🎲 random play: no levels involved
+    const n = lvl + 1;                // level number he just won
     let opened = 0;
-    if (lvl + 2 <= LEVELS.length && progress.unlocked < lvl + 2) {
-      progress.unlocked = lvl + 2;
-      opened = lvl + 2;
+    if (lvl >= 0) {
+      progress.best = Math.max(progress.best, n);
+      // Winning the highest open level opens the next one.
+      if (n === progress.unlocked && n < LEVELS.length) { progress.unlocked = n + 1; opened = n + 1; }
     }
     saveProgress();
 
@@ -407,7 +447,7 @@
     starsBox.innerHTML = "";
     $("unlocked").hidden = !opened;
     $("unlocked").textContent = opened ? `🔓 ⭐ ${opened}` : "";
-    const hasNext = lvl + 1 < LEVELS.length && lvl + 2 <= progress.unlocked;
+    const hasNext = lvl >= 0 && n < LEVELS.length && n + 1 <= progress.unlocked;
     $("next").hidden = !hasNext;
     $("nextLabel").textContent = "⭐ " + (lvl + 2);
 
@@ -427,7 +467,7 @@
     if (opened) Sound.say(`You opened level ${opened}!`, { queue: true });
   }
 
-  $("again").addEventListener("click", () => startRound(round.level));
+  $("again").addEventListener("click", () => { if (round.level < 0) startRandom(); else startRound(round.level); });
   $("next").addEventListener("click", () => startRound(round.level + 1));
   $("rewardHome").addEventListener("click", goMenu);
 

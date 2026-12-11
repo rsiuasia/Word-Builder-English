@@ -10,7 +10,8 @@ Plain HTML, CSS and JavaScript. No frameworks and no build step.
 
 ## How to play
 
-1. Tap **▶️ Play**. The game says its name, and the iPad's voice turns on.
+1. Tap **▶️ Play** to play the next level he hasn't won yet, tap a numbered level,
+   or tap **🎲 Random** for random words with no level. The first tap also turns on the voice.
 2. A big picture appears (🐱) with empty boxes and some colored letter tiles.
 3. **Drag** a letter into a box, or just **tap** a letter to fill the next empty box.
    The game says each letter's name.
@@ -27,17 +28,33 @@ Plain HTML, CSS and JavaScript. No frameworks and no build step.
 
 ### Levels
 
-Finishing a round unlocks the next level. Progress and stars are saved on the iPad.
+There are **30 levels**. Levels 1–10 are open from the start. Winning level 10 opens
+level 11, winning 11 opens 12, and so on, one at a time. Progress and stars are saved on the iPad.
 
-| Level | Words    | Help |
-|-------|----------|------|
-| ⭐ 1  | 3 letters | Only the needed letters in the tray. |
-| ⭐ 2  | 3 letters | One extra letter in the tray that isn't in the word. |
-| ⭐ 3  | 3 letters | Two extra letters in the tray. |
-| ⭐ 4  | 4 letters | frog, crab, duck, fish… |
+On the menu: a full ⭐ means he has won that level, a faint ⭐ means it's open but not won yet,
+and 🔒 means locked (tapping it says what to finish first). The level with the white ring
+is the one **▶️ Play** will start. The ⭐ number in the top-left corner is his total stars
+(tap it to hear it).
 
-Locked levels show 🔒. Tapping one says which level to finish first.
-The ⭐ number in the top-left corner of the menu is the total stars earned (tap it to hear it).
+| Levels | Words | What makes it harder |
+|--------|-------|----------------------|
+| 1–4    | 3 letters | 0, 1, 2, then 3 extra letters in the tray |
+| 5–7    | 4 letters | 0, 1, then 2 extra letters |
+| 8–9    | 3 and 4 letters mixed | 1, then 2 extra letters |
+| 10     | 4 letters | 3 extra letters |
+| 11–13  | 5 letters | 0, 1, then 2 extra letters |
+| 14–15  | mixed / 5 letters | 2–3 extra letters |
+| 16–20  | 3, 4, 5 letters | **Tricky** extra letters that look or sound alike (b/d, m/n, p/q…) |
+| 21–26  | 3, 4, 5 letters | **Listen only**: the picture is a ❓ until the word is spelled, so he spells from the sound (🔊 repeats it) |
+| 27–30  | all lengths | Listen only + tricky letters, up to 5 extras |
+
+Every round picks 5 words at random from the word list. The game remembers the last
+25 words he saw (even after closing the iPad), so he gets fresh words each time.
+
+### 🎲 Random
+
+Random words of any length from the whole list, with one extra letter in the tray.
+No level, no unlocking; he still earns stars. **Play again** gives five new random words.
 
 ### 🏠 Home and 🚪 Exit
 
@@ -61,26 +78,31 @@ Tips:
 - To stop him leaving the game, use **Guided Access**
   (Settings → Accessibility → Guided Access).
 - To reset progress, remove the Home Screen icon and add it again (or clear Safari's website data).
+  Levels 1–10 will be open again; everything else starts over.
 
 ## Add your own words
 
-All words are in **[`js/words.js`](js/words.js)**. Add one line per word:
+All words are in one list in **[`js/words.js`](js/words.js)**. Add one line per word:
 
 ```js
 { word: "cup", picture: "☕" },
 ```
 
-- `word` — lowercase letters only.
-- `picture` — **one** emoji that clearly shows the word (find emoji at https://emojipedia.org and copy-paste).
-- 3-letter words go in `WORDS_3` (levels 1–3), 4-letter words in `WORDS_4` (level 4).
-- Keep the comma at the end of each line, and keep at least 5 words in each list.
-- If the voice says a word strangely, add `say`: `{ word: "bat", picture: "🦇", say: "bat" }`.
+- `word`: lowercase letters only, 3 to 5 letters.
+- `picture`: **one** emoji that clearly shows the word (find emoji at https://emojipedia.org and copy-paste).
+- Put it anywhere in the list. Levels pick words by their length automatically
+  (3-letter words go to the 3-letter levels, and so on), and 🎲 Random uses them all.
+- Keep the comma at the end of each line.
+- If the voice says a word strangely, add `say`: `{ word: "bow", picture: "🎀", say: "bo" }`.
 
 You can edit the file right on GitHub: open `js/words.js`, click the ✏️ pencil,
 make the change, then **Commit changes**. The live game updates within a minute or two.
 
-The level rules (how many extra letters are in the tray) are at the bottom of the same file.
-The "try again" and 💡 hint sentences are near the top of `js/game.js` (`TRY_AGAIN` and `HINTS`).
+The level table is at the bottom of the same file: one line per level, with the word
+lengths, the number of extra letters, and the `tricky` / `listen` switches. You can also
+change how many levels are open at the start (`START_UNLOCKED`) and what 🎲 Random uses
+(`RANDOM_PLAY`). The "try again" and 💡 hint sentences are near the top of `js/game.js`
+(`TRY_AGAIN` and `HINTS`).
 
 ## Voice and recorded sounds
 
