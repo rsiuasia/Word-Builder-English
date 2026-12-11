@@ -50,14 +50,13 @@ window.WORDS_4 = [
 /*
  *  LEVELS — you normally don't need to change these.
  *   words   which list to use
- *   guide   true = the right letters show faintly in the boxes
  *   extras  how many wrong "extra" letters to add to the tray
  */
 window.LEVELS = [
-  { words: window.WORDS_3, guide: true,  extras: 0 }, // Level 1
-  { words: window.WORDS_3, guide: false, extras: 0 }, // Level 2
-  { words: window.WORDS_3, guide: false, extras: 2 }, // Level 3
-  { words: window.WORDS_4, guide: false, extras: 0 }, // Level 4
+  { words: window.WORDS_3, extras: 0 }, // Level 1
+  { words: window.WORDS_3, extras: 1 }, // Level 2
+  { words: window.WORDS_3, extras: 2 }, // Level 3
+  { words: window.WORDS_4, extras: 0 }, // Level 4
 ];
 
 window.WORDS_PER_ROUND = 5;

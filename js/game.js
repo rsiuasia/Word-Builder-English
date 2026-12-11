@@ -9,6 +9,10 @@
   const TILE_COLORS = ["#ef4444", "#f97316", "#eab308", "#22c55e", "#06b6d4", "#3b82f6", "#8b5cf6", "#ec4899"];
   const TITLE_COLORS = ["#ef4444", "#f97316", "#eab308", "#22c55e", "#06b6d4", "#3b82f6", "#8b5cf6", "#ec4899"];
   const PRAISE = ["Great job!", "You did it!", "Super!", "Awesome!", "Well done!", "Yay!"];
+  // Said when a letter goes in the wrong box. They never give the answer away.
+  const TRY_AGAIN = ["Hmm, not that one. Try again!", "Oops! Try another letter!", "Almost! Try again!"];
+  // Said when he taps 💡. {pos} = first / middle / last…, {L} = the letter.
+  const HINTS = ["Hmm… maybe the {pos} letter is {L}?", "Could the {pos} letter be {L}?", "I think the {pos} letter might be {L}!"];
   const EXTRA_LETTERS = "abcdefghjklmnoprstuvwz";
 
   // ---------- Saved progress ----------
@@ -32,7 +36,7 @@
     for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
     return a;
   };
-  const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
+  const pick = list => list[Math.floor(Math.random() * list.length)];
 
   // Every timer and spoken sequence belongs to the current "run". Leaving a
   // screen bumps runId, which quietly cancels everything that was pending.
@@ -130,7 +134,7 @@
 
   // ---------- A round of 5 words ----------
   let round = null;   // { level, cfg, words, idx, stars }
-  let word = null;    // { entry, letters, filled, wrong, busy }
+  let word = null;    // { entry, letters, filled, wrong, hints, busy }
   let lastWords = [];
 
   function pickWords(pool, count) {
@@ -177,7 +181,8 @@
   function loadWord(first) {
     const entry = round.words[round.idx];
     const letters = entry.word.split("");
-    word = { entry, letters, filled: letters.map(() => false), wrong: letters.map(() => 0), busy: false };
+    word = { entry, letters, filled: letters.map(() => false), wrong: letters.map(() => 0), hints: letters.map(() => 0), busy: false };
+    $("hint").classList.remove("nudge");
 
     const pic = $("picture");
     pic.textContent = entry.picture;
@@ -189,7 +194,6 @@
       const s = document.createElement("div");
       s.className = "slot";
       s.dataset.i = i;
-      s.innerHTML = `<span class="guide">${round.cfg.guide ? l : ""}</span>`;
       slots.appendChild(s);
     });
 
@@ -294,11 +298,33 @@
     });
   }
 
-  function hintFor(i) {
-    const w = word.entry.word, L = Sound.letterText(word.letters[i]);
-    if (i === 0) return `Try again! ${cap(w)} starts with ${L}.`;
-    if (i === word.letters.length - 1) return `Try again! ${cap(w)} ends with ${L}.`;
-    return `Try again! In ${w}, this letter is ${L}.`;
+  // ---------- 💡 Hint, only when he asks for it ----------
+  function placeName(i) {
+    const n = word.letters.length;
+    if (i === 0) return "first";
+    if (i === n - 1) return "last";
+    if (n === 3) return "middle";
+    return ["second", "third", "fourth", "fifth"][i - 1] || "next";
+  }
+
+  $("hint").addEventListener("click", () => {
+    const btn = $("hint");
+    btn.classList.remove("nudge");
+    if (!word || word.busy) return;
+    const i = word.filled.indexOf(false);
+    if (i < 0) return;
+    word.hints[i]++;
+    Sound.say(pick(HINTS).replace("{pos}", placeName(i)).replace("{L}", Sound.letterText(word.letters[i])));
+    // Asked twice for the same box: also wiggle the right tile.
+    if (word.hints[i] >= 2) {
+      const tile = Array.from($("tray").children).find(t => !t.classList.contains("used") && t.dataset.letter === word.letters[i]);
+      if (tile) tile.classList.add("help");
+    }
+  });
+
+  function nudgeHint() {
+    const btn = $("hint");
+    btn.classList.remove("nudge"); void btn.offsetWidth; btn.classList.add("nudge");
   }
 
   function tryPlace(d, i) {
@@ -313,29 +339,20 @@
       const spoken = Sound.sayLetter(got);
       flyTo(d, slot).then(() => {
         slot.classList.add("filled");
-        slot.classList.remove("help");
         slot.textContent = got;
       });
       if (word.filled.every(Boolean)) wordDone(spoken);
       return;
     }
 
-    // Wrong box: gently float back, say the letter and a friendly hint.
+    // Wrong box: gently float back and encourage, without giving the answer.
     word.wrong[i]++;
     Sound.chime("boing");
     flyBack(d, true);
     Sound.sayLetter(got);
-    Sound.say(hintFor(i), { queue: true });
-    if (word.wrong[i] >= 2) showHelp(i);
-  }
-
-  // After two misses on a box, show its letter faintly and wiggle the right tile.
-  function showHelp(i) {
-    const slot = slotEls()[i];
-    slot.classList.add("help");
-    slot.querySelector(".guide").textContent = word.letters[i];
-    const tile = Array.from($("tray").children).find(t => !t.classList.contains("used") && t.dataset.letter === word.letters[i]);
-    if (tile) tile.classList.add("help");
+    Sound.say(pick(TRY_AGAIN), { queue: true });
+    // After two misses on a box, wiggle 💡 to remind him help is there.
+    if (word.wrong[i] >= 2) nudgeHint();
   }
 
   async function wordDone(lastLetterSpoken) {
@@ -363,7 +380,7 @@
     renderProgress(round.stars - 1);
     await Sound.sayWord(word.entry);
     if (my !== runId) return;
-    await Sound.say(PRAISE[Math.floor(Math.random() * PRAISE.length)]);
+    await Sound.say(pick(PRAISE));
     if (my !== runId || !(await pause(700))) return;
 
     round.idx++;

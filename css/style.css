@@ -119,7 +119,7 @@ button:active { transform: scale(.95); }
   flex: 1; width: 100%; min-height: 0;
   display: flex; flex-direction: column; align-items: center; justify-content: space-evenly;
 }
-.picture-row { display: flex; align-items: center; gap: clamp(14px, 3vmin, 28px); padding-left: calc(96px + clamp(14px, 3vmin, 28px)); }
+.picture-row { display: flex; align-items: center; gap: clamp(14px, 3vmin, 28px); }
 .picture {
   width: calc(var(--pic) * 1.35); height: calc(var(--pic) * 1.35);
   border-radius: 48px; background: #fff;
@@ -136,6 +136,14 @@ button:active { transform: scale(.95); }
   box-shadow: 0 6px 0 #ca8a04;
 }
 .hear:active { transform: translateY(4px); box-shadow: 0 2px 0 #ca8a04; }
+.hint {
+  width: 96px; height: 96px; border-radius: 50%;
+  background: #bae6fd; font-size: 52px;
+  display: flex; align-items: center; justify-content: center;
+  box-shadow: 0 6px 0 #0284c7;
+}
+.hint:active { transform: translateY(4px); box-shadow: 0 2px 0 #0284c7; }
+.hint.nudge { animation: wiggle-soft 1.2s ease-in-out 3; }
 
 .slots { display: flex; gap: clamp(10px, 2vmin, 18px); }
 .slot {
@@ -146,9 +154,6 @@ button:active { transform: scale(.95); }
   font-size: calc(var(--slot) * .62); font-weight: 900; line-height: 1;
   transition: transform .15s, background .15s;
 }
-.slot .guide { color: rgba(60,40,110,.16); }
-.slot.help .guide { color: rgba(60,40,110,.32); }
-.slot:not(.filled).help { animation: wiggle-soft 1.4s ease-in-out infinite; }
 .slot.hover { transform: scale(1.08); background: #fff6b3; }
 .slot.filled { border-style: solid; border-color: #22c55e; background: #fff; color: var(--ink); animation: pop .35s cubic-bezier(.2,1.6,.4,1); }
 .slot.say { transform: scale(1.18); background: #fff6b3; border-color: #f59e0b; }

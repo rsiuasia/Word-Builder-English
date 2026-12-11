@@ -16,11 +16,13 @@ Plain HTML, CSS and JavaScript. No frameworks and no build step.
    The game says each letter's name.
 4. When the word is finished, the game spells it ("C… A… T… cat!"), and there's
    confetti and a happy sound.
-5. If a letter goes in the wrong box, it bounces gently back with a hint like
-   *"Try again! Cat starts with C."* No buzzers, no red X, no lost stars.
-   After two tries on one box, the right letter shows faintly and its tile wiggles.
-6. Tap 🔊 (or the picture) to hear the word again.
-7. Five words make a round (about 3–5 minutes). Then there's a trophy, five stars,
+5. If a letter goes in the wrong box, it bounces gently back: *"Hmm, not that one. Try again!"*
+   The answer is never given away. No buzzers, no red X, no lost stars.
+   After two misses on one box, the 💡 button wiggles to remind him help is there.
+6. Tap 💡 for a hint about the next empty box, e.g. *"Hmm… maybe the first letter is C?"*
+   Tap it again on the same box and the right letter tile wiggles too.
+7. Tap 🔊 (or the picture) to hear the word again.
+8. Five words make a round (about 3–5 minutes). Then there's a trophy, five stars,
    and three choices: 🔁 **Play again**, ⏭️ **next level**, or 🏠 **Home**.
 
 ### Levels
@@ -29,9 +31,9 @@ Finishing a round unlocks the next level. Progress and stars are saved on the iP
 
 | Level | Words    | Help |
 |-------|----------|------|
-| ⭐ 1  | 3 letters | Faint letters in the boxes show where each one goes. Only the needed letters. |
-| ⭐ 2  | 3 letters | No faint letters. |
-| ⭐ 3  | 3 letters | Two extra letters in the tray that aren't in the word. |
+| ⭐ 1  | 3 letters | Only the needed letters in the tray. |
+| ⭐ 2  | 3 letters | One extra letter in the tray that isn't in the word. |
+| ⭐ 3  | 3 letters | Two extra letters in the tray. |
 | ⭐ 4  | 4 letters | frog, crab, duck, fish… |
 
 Locked levels show 🔒. Tapping one says which level to finish first.
@@ -77,7 +79,8 @@ All words are in **[`js/words.js`](js/words.js)**. Add one line per word:
 You can edit the file right on GitHub: open `js/words.js`, click the ✏️ pencil,
 make the change, then **Commit changes**. The live game updates within a minute or two.
 
-The level rules (faint guide letters, number of extra letters) are at the bottom of the same file.
+The level rules (how many extra letters are in the tray) are at the bottom of the same file.
+The "try again" and 💡 hint sentences are near the top of `js/game.js` (`TRY_AGAIN` and `HINTS`).
 
 ## Voice and recorded sounds
 
